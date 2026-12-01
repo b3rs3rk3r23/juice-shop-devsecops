@@ -64,6 +64,34 @@ jobs:
           echo "L'application ne repond pas apres 3 minutes"
           exit 1
 
+ - name: ZAP baseline (rapport seulement)
+        continue-on-error: true
+        run: |
+          mkdir -p zap-out && chmod 777 zap-out
+          docker run --rm --network host -v "$PWD/zap-out:/zap/wrk:rw" \
+            ghcr.io/zaproxy/zaproxy@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c \
+            zap-baseline.py -t http://localhost:3000 -j -m 3 -I \
+            -r zap.html -J zap.json
+          ls -l zap-out
+
+      - name: Resume ZAP
+        if: always()
+        run: |
+          N=$(jq '[.site[]?.alerts[]?] | length' zap-out/zap.json 2>/dev/null || echo 0)
+          echo "ZAP baseline : $N type(s) d'alerte" | tee -a "$GITHUB_STEP_SUMMARY"
+          jq -r '[.site[]?.alerts[]?] | group_by(.riskcode) | .[]
+            | "\(.[0].riskdesc | split(" (")[0]) : \(length)"' zap-out/zap.json \
+            2>/dev/null | tee -a "$GITHUB_STEP_SUMMARY" || true
+
+      - name: Conserver le rapport ZAP
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rapport-zap
+          path: zap-out/
+          if-no-files-found: warn
+          retention-days: 14
+
       - name: Afficher les logs si echec
         if: failure()
         run: docker logs juice
