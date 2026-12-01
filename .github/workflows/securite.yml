@@ -22,11 +22,18 @@ jobs:
       - name: Démarrer l'application
         run: docker run -d --name juice -p 3000:3000 juice-shop:${{ github.sha }}
 
-      - name: Attendre que l'application réponde
+      - name: Attendre que l'application reponde
         run: |
-          curl -fsS --retry 30 --retry-delay 2 --retry-connrefused \
-            -o /dev/null http://localhost:3000/
-          echo "L'application répond sur le port 3000"
+          for i in $(seq 1 60); do
+            if curl -fsS -o /dev/null http://localhost:3000/; then
+              echo "L'application repond (essai $i)"
+              exit 0
+            fi
+            echo "Essai $i : pas encore prete, nouvelle tentative dans 3 secondes"
+            sleep 3
+          done
+          echo "L'application ne repond pas apres 3 minutes"
+          exit 1
 
       - name: Afficher les logs si échec
         if: failure()
