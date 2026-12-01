@@ -64,7 +64,7 @@ jobs:
           echo "L'application ne repond pas apres 3 minutes"
           exit 1
 
- - name: ZAP baseline (rapport seulement)
+      - name: ZAP baseline (rapport seulement)
         continue-on-error: true
         run: |
           mkdir -p zap-out && chmod 777 zap-out
