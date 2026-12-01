@@ -71,3 +71,39 @@ jobs:
           path: gitleaks.json
           if-no-files-found: warn
           retention-days: 14
+
+  trivy-dependances:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Recuperer le code
+        uses: actions/checkout@v4
+
+      - name: Trivy - dependances (rapport seulement)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln
+          severity: CRITICAL,HIGH
+          format: json
+          output: trivy-deps.json
+          exit-code: '0'
+
+      - name: Resume des resultats
+        if: always()
+        run: |
+          TOTAL=$(jq '[.Results[]?.Vulnerabilities[]?] | length' trivy-deps.json 2>/dev/null || echo 0)
+          echo "Trivy dependances (CRITICAL+HIGH) : $TOTAL" | tee -a "$GITHUB_STEP_SUMMARY"
+          jq -r '[.Results[]?.Vulnerabilities[]?] | group_by(.Severity)
+            | .[] | "\(.[0].Severity) : \(length)"' trivy-deps.json \
+            2>/dev/null | tee -a "$GITHUB_STEP_SUMMARY" || true
+
+      - name: Conserver le rapport
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rapport-trivy-dependances
+          path: trivy-deps.json
+          if-no-files-found: warn
+          retention-days: 14
