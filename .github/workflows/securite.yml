@@ -42,3 +42,32 @@ jobs:
       - name: Nettoyer
         if: always()
         run: docker rm -f juice || true
+
+  gitleaks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Recuperer le code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Gitleaks (rapport seulement)
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
+            -v "$PWD:/repo" zricethezav/gitleaks:latest \
+            detect --source=/repo --redact \
+            --report-format=json --report-path=/repo/gitleaks.json \
+            --exit-code=0
+          N=$(jq length gitleaks.json 2>/dev/null || echo 0)
+          echo "Detections Gitleaks : $N" >> "$GITHUB_STEP_SUMMARY"
+          echo "Detections Gitleaks : $N"
+
+      - name: Conserver le rapport
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rapport-gitleaks
+          path: gitleaks.json
+          if-no-files-found: warn
+          retention-days: 14
