@@ -19,7 +19,36 @@ jobs:
       - name: Construire l'image Docker
         run: docker build -t juice-shop:${{ github.sha }} .
 
-      - name: Démarrer l'application
+      - name: Trivy - image Docker (rapport seulement)
+        continue-on-error: true
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: juice-shop:${{ github.sha }}
+          scanners: vuln
+          severity: CRITICAL,HIGH
+          format: json
+          output: trivy-image.json
+          exit-code: '0'
+
+      - name: Resume Trivy image
+        if: always()
+        run: |
+          TOTAL=$(jq '[.Results[]?.Vulnerabilities[]?] | length' trivy-image.json 2>/dev/null || echo 0)
+          echo "Trivy image (CRITICAL+HIGH) : $TOTAL" | tee -a "$GITHUB_STEP_SUMMARY"
+          jq -r '.Results[]? | "\(.Class) \(.Target) : \((.Vulnerabilities // []) | length)"' \
+            trivy-image.json 2>/dev/null | tee -a "$GITHUB_STEP_SUMMARY" || true
+
+      - name: Conserver le rapport Trivy image
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rapport-trivy-image
+          path: trivy-image.json
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Demarrer l'application
         run: docker run -d --name juice -p 3000:3000 juice-shop:${{ github.sha }}
 
       - name: Attendre que l'application reponde
@@ -35,13 +64,14 @@ jobs:
           echo "L'application ne repond pas apres 3 minutes"
           exit 1
 
-      - name: Afficher les logs si échec
+      - name: Afficher les logs si echec
         if: failure()
         run: docker logs juice
 
       - name: Nettoyer
         if: always()
         run: docker rm -f juice || true
+
 
   gitleaks:
     runs-on: ubuntu-latest
@@ -105,5 +135,34 @@ jobs:
         with:
           name: rapport-trivy-dependances
           path: trivy-deps.json
+          if-no-files-found: warn
+          retention-days: 14
+
+  semgrep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Recuperer le code
+        uses: actions/checkout@v4
+
+      - name: Semgrep (rapport seulement)
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
+            -v "$PWD:/src" -w /src semgrep/semgrep:1.187.0 \
+            semgrep scan --config p/owasp-top-ten --config p/javascript \
+            --config p/typescript --metrics=off \
+            --json --output semgrep.json .
+          TOTAL=$(jq '.results | length' semgrep.json 2>/dev/null || echo 0)
+          echo "Semgrep : $TOTAL detection(s)" | tee -a "$GITHUB_STEP_SUMMARY"
+          jq -r '.results | group_by(.extra.severity) | .[]
+            | "\(.[0].extra.severity) : \(length)"' semgrep.json \
+            2>/dev/null | tee -a "$GITHUB_STEP_SUMMARY" || true
+
+      - name: Conserver le rapport
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rapport-semgrep
+          path: semgrep.json
           if-no-files-found: warn
           retention-days: 14
