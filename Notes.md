@@ -298,3 +298,64 @@ Informational (Medium)   Modern Web Application                                 
 Informational (Medium)   Storable and Cacheable Content                            2
 Informational (Medium)   Storable but Non-Cacheable Content                        5
 ```
+ 
+### Méthode de classement Gitleaks
+
+Commandes utilisées pour l'analyse :
+```bash
+# Lister les clés privées détectées
+jq -r '.[] | select(.RuleID=="private-key") | [.File,.StartLine,.RuleID] | @tsv' gitleaks.json
+
+# Compter les détections hors fichiers de test
+jq '[.[] | select(.File | test("^test/|\\.spec\\.|\\.test\\.") | not)] | length' gitleaks.json
+
+# Répartition par règle (hors test)
+jq -r '[.[] | select(.File | test("^test/|\\.spec\\.|\\.test\\.") | not)] | group_by(.RuleID) | .[] | "\(length)\t\(.[0].RuleID)"' gitleaks.json | sort -rn
+```
+
+**Résultat** : 223 détections — 100 % volontaires (application intentionnellement vulnérable).
+- 195 dans les fichiers de test
+- 23 generic-api-key dans le code source (données de démo, routes d'auth, config)
+- 5 private-key (clés JWT/SSH de démo dans lib/insecurity.js et terraform/) 
+
+
+# Total par rapport
+jq '[.Results[]?.Vulnerabilities[]?] | length' trivy-deps.json   # → 48
+jq '[.Results[]?.Vulnerabilities[]?] | length' trivy-image.json   # → 48
+
+# Répartition par type de source
+jq -r '[.Results[] | {type: .Type, count: ([.Vulnerabilities[]?] | length)}] | .[] | "\(.count)\t\(.type)"' trivy-image.json
+
+# Détail des CRITICAL
+jq -r '[.Results[].Vulnerabilities[]? | select(.Severity=="CRITICAL")] | .[] | [.PkgName, .InstalledVersion, .FixedVersion // "pas de fix", .VulnerabilityID] | @tsv' trivy-deps.json
+
+Trivy dépendances : 48 vulnérabilités (10 CRITICAL, 38 HIGH) — toutes dans des paquets npm.
+Trivy image : 48 vulnérabilités (10 CRITICAL, 38 HIGH) — 46 node-pkg + 2 Debian.
+
+Classement : 100 % volontaires. Juice Shop maintient volontairement des dépendances anciennes et vulnérables pour ses défis. 9 CRITICAL sur 10 ont un fix disponible ; marsdb n'en a pas.
+
+
+
+
+
+
+37 détections : 9 à corriger, 28 volontaires.
+
+9 à corriger : toutes dans .github/workflows/securite.yml — les actions GitHub sont épinglées par tag mutable (@v4) au lieu d'un SHA de commit. C'est la première correction prévue à l'étape 7.
+28 volontaires : injections SQL, JWT en dur, redirections ouvertes, config Terraform faible — tout le catalogue des défis Juice Shop.
+
+
+
+
+
+18 types d'alertes, 61 occurrences : 1 HIGH, 4 MEDIUM, 8 LOW, 5 Informational.
+
+Classement : 100 % volontaires ou informatifs. Tous les headers de sécurité sont absents volontairement. La redirection ouverte (HIGH) est aussi détectée par Semgrep.
+
+Recoupement : Off-site Redirect vu par ZAP = Open Redirect vu par Semgrep. Le secret JWT est vu par Gitleaks + Semgrep.
+
+
+
+
+
+
