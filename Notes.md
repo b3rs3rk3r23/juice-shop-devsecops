@@ -359,3 +359,74 @@ Recoupement : Off-site Redirect vu par ZAP = Open Redirect vu par Semgrep. Le se
 
 
 
+
+## Étape 5.6 — Tableau de référence « avant corrections »
+
+Tag git : `baseline-avant`
+Date : 2026-12-14
+Artefacts archivés dans : `~/baseline-avant/`
+
+### Tableau récapitulatif
+
+| Outil | Total | Volontaire | Faux positif | À corriger | Informatif |
+|---|---|---|---|---|---|
+| Gitleaks | 223 | 223 | 0 | 0 | — |
+| Trivy dépendances | 48 | 48 | 0 | 0 | — |
+| Trivy image | 48 | 48 | 0 | 0 | — |
+| Semgrep | 37 | 28 | 0 | 9 | — |
+| ZAP | 61 | 47 | 0 | 0 | 14 |
+| **Total** | **417** | **394** | **0** | **9** | **14** |
+
+Les 9 « à corriger » sont les actions GitHub épinglées par tag mutable (@v4)
+dans .github/workflows/securite.yml (règle Semgrep github-actions-mutable-action-tag).
+
+### Classement détaillé par outil
+
+#### Gitleaks (223 détections — 100 % volontaires)
+- 195 dans les fichiers de test (secrets factices)
+- 23 generic-api-key dans le code source (données de démo, routes d'auth, config)
+- 5 private-key (clés JWT/SSH dans lib/insecurity.js et terraform/)
+
+Commandes d'analyse :
+```bash
+jq -r '.[] | select(.RuleID=="private-key") | [.File,.StartLine,.RuleID] | @tsv' gitleaks.json
+jq '[.[] | select(.File | test("^test/|\\.spec\\.|\\.test\\.") | not)] | length' gitleaks.json
+jq -r '[.[] | select(.File | test("^test/|\\.spec\\.|\\.test\\.") | not)] | group_by(.RuleID) | .[] | "\(length)\t\(.[0].RuleID)"' gitleaks.json | sort -rn
+```
+
+#### Trivy dépendances (48 : 10 CRITICAL, 38 HIGH — 100 % volontaires)
+- 48 vulnérabilités npm, 0 OS
+- 9 CRITICAL avec fix disponible, 1 sans fix (marsdb)
+- Paquets clés : jsonwebtoken 0.1.0/0.4.0, crypto-js 3.3.0, lodash 2.4.2
+
+#### Trivy image (48 : 10 CRITICAL, 38 HIGH — 100 % volontaires)
+- 46 node-pkg + 2 debian
+- Totaux identiques au scan dépendances par coïncidence (sources différentes)
+
+Commandes d'analyse :
+```bash
+jq '[.Results[]?.Vulnerabilities[]?] | length' trivy-deps.json
+jq '[.Results[]?.Vulnerabilities[]?] | length' trivy-image.json
+jq -r '[.Results[] | {type: .Type, count: ([.Vulnerabilities[]?] | length)}] | .[] | "\(.count)\t\(.type)"' trivy-image.json
+jq -r '[.Results[].Vulnerabilities[]? | select(.Severity=="CRITICAL")] | .[] | [.PkgName, .InstalledVersion, .FixedVersion // "pas de fix", .VulnerabilityID] | @tsv' trivy-deps.json
+```
+
+#### Semgrep (37 détections — 28 volontaires, 9 à corriger)
+- 9 github-actions-mutable-action-tag → à corriger (étape 7)
+- 6 express-sequelize-injection → volontaire
+- 5+5 règles Terraform → volontaire
+- 5 express-check-directory-listing → volontaire
+- 4 express-res-sendfile → volontaire
+- 1 hardcoded-jwt-secret → volontaire (recoupement Gitleaks)
+- 1 express-open-redirect → volontaire (recoupement ZAP)
+- 1 code-string-concat → volontaire
+
+#### ZAP (18 types, 61 occurrences — 100 % volontaires ou informatifs)
+- 1 HIGH : Off-site Redirect (recoupement Semgrep)
+- 4 MEDIUM : headers de sécurité manquants (CSP, clickjacking, CORS, session)
+- 8 LOW : headers manquants, IP privées, timestamps, fonctions JS dangereuses
+- 5 Informational : cache, sessionStorage, modern web app
+
+### Recoupements entre outils
+- **Secret JWT** : Gitleaks (private-key dans lib/insecurity.js) + Semgrep (hardcoded-jwt-secret)
+- **Redirection ouverte** : Semgrep (express-open-redirect) + ZAP (Off-site Redirect)
